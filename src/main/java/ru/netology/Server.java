@@ -54,13 +54,14 @@ public class Server {
                 return;
             }
 
-            String path = parts[1];
-            if (!VALID_PATHS.contains(path)) {
+            Request request = new Request(parts[1]);
+
+            if (!VALID_PATHS.contains(request.getPath())) {
                 sendErrorResponse(out, 404, "Not Found");
                 return;
             }
 
-            Path filePath = Path.of(".", "public", path);
+            Path filePath = Path.of(".", "public", request.getPath());
             if (!Files.exists(filePath)) {
                 sendErrorResponse(out, 404, "Not Found");
                 return;
@@ -68,11 +69,12 @@ public class Server {
 
             String mimeType = Files.probeContentType(filePath);
 
-            if ("/classic.html".equals(path)) {
+            if ("/classic.html".equals(request.getPath())) {
                 String template = Files.readString(filePath);
-                String content = template.replace("{time}", LocalDateTime.now().toString());
+                String time = LocalDateTime.now().toString();
+                // Можно расширить: if (request.getQueryParams().containsKey("tz")) ...
+                String content = template.replace("{time}", time);
                 byte[] contentBytes = content.getBytes();
-
                 sendResponse(out, 200, "OK", mimeType, contentBytes);
                 return;
             }
