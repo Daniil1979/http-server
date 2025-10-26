@@ -1,25 +1,62 @@
 package ru.netology;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 public class Request {
     private final String path;
     private final Map<String, String> queryParams;
+    private final Map<String, List<String>> parameters; // обычные параметры (из form-urlencoded или multipart)
+    private final List<Part> parts;
+    private final byte[] body;
 
     public Request(String fullPath) {
-        String[] parts = fullPath.split("\\?", 2);
-        this.path = parts[0];
+        this(fullPath, null, null);
+    }
 
+    public Request(String fullPath, byte[] body, String contentType) {
+        String[] pathAndQuery = fullPath.split("\\?", 2);
+        this.path = pathAndQuery[0];
         this.queryParams = new HashMap<>();
-        if (parts.length == 2) {
-            parseQuery(parts[1]);
+        if (pathAndQuery.length == 2) {
+            parseQuery(pathAndQuery[1]);
         }
+
+        this.body = body;
+        this.parts = new ArrayList<>();
+        this.parameters = new HashMap<>();
+
+        if (body != null && contentType != null && contentType.startsWith("multipart/form-data")) {
+            try {
+                String boundary = extractBoundary(contentType);
+                if (boundary != null) {
+                    List<Part> parsedParts = MultipartParser.parse(body, boundary);
+                    this.parts.addAll(parsedParts);
+
+                    for (Part part : parsedParts) {
+                        if (!part.isFile()) {
+                            parameters.computeIfAbsent(part.getName(), k -> new ArrayList<>())
+                                    .add(part.getContentAsString());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("Error parsing multipart: " + e.getMessage());
+            }
+        }
+    }
+
+    private String extractBoundary(String contentType) {
+        int idx = contentType.indexOf("boundary=");
+        if (idx == -1) return null;
+        String boundary = contentType.substring(idx + 9).trim();
+        if (boundary.startsWith("\"") && boundary.endsWith("\"")) {
+            boundary = boundary.substring(1, boundary.length() - 1);
+        }
+        return boundary;
     }
 
     private void parseQuery(String query) {
         if (query.isEmpty()) return;
-
         String[] pairs = query.split("&");
         for (String pair : pairs) {
             String[] keyValue = pair.split("=", 2);
@@ -30,12 +67,9 @@ public class Request {
     }
 
     private static String decode(String s) {
-        try {
-            return s.replace("+", " ").replace("%20", " ");
-        } catch (Exception e) {
-            return s;
-        }
+        return s.replace("+", " ").replace("%20", " ");
     }
+
 
     public String getPath() {
         return path;
@@ -45,8 +79,27 @@ public class Request {
         return queryParams;
     }
 
-    @Override
-    public String toString() {
-        return "Request{path='" + path + "', queryParams=" + queryParams + '}';
+    public List<Part> getParts() {
+        return new ArrayList<>(parts);
+    }
+
+    public Part getPart(String name) {
+        return parts.stream()
+                .filter(p -> name.equals(p.getName()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    public List<String> getParameterValues(String name) {
+        return parameters.getOrDefault(name, List.of());
+    }
+
+    public String getParameter(String name) {
+        List<String> values = getParameterValues(name);
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    public byte[] getBody() {
+        return body;
     }
 }
